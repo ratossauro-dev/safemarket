@@ -1,0 +1,310 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Enums
+enum UserRole {
+  BUYER
+  SELLER
+  ADMIN
+}
+
+enum UserLevel {
+  BRONZE
+  SILVER
+  GOLD
+  DIAMOND
+}
+
+enum KYCStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ProductStatus {
+  ACTIVE
+  INACTIVE
+  SOLD
+  SUSPENDED
+}
+
+enum TransactionStatus {
+  PENDING
+  PAID
+  RELEASED
+  CANCELLED
+  DISPUTE
+}
+
+enum PaymentMethod {
+  PIX
+  CRYPTO_BTC
+  CRYPTO_ETH
+  CRYPTO_USDT
+  MERCADO_PAGO
+  GHOSTS_PAY
+  MONGO_PAY
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  CLOSED
+}
+
+// Models
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  password      String
+  name          String?
+  role          UserRole  @default(BUYER)
+  level         UserLevel @default(BRONZE)
+  isVerified    Boolean   @default(false)
+  isActive      Boolean   @default(true)
+  
+  // KYC
+  kycStatus     KYCStatus @default(PENDING)
+  kycDocument   String?
+  kycSelfie     String?
+  kycRejectionReason String?
+  
+  // OAuth
+  googleId      String?   @unique
+  discordId     String?   @unique
+  githubId      String?   @unique
+  
+  // Reputation
+  rating        Float     @default(0)
+  totalSales    Int       @default(0)
+  totalPurchases Int      @default(0)
+  
+  // Security
+  refreshToken  String?
+  lastLoginAt   DateTime?
+  lastLoginIp   String?
+  
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  
+  // Relations
+  products      Product[]
+  purchases     Transaction[] @relation("Buyer")
+  sales         Transaction[] @relation("Seller")
+  sentMessages  Message[] @relation("Sender")
+  receivedMessages Message[] @relation("Receiver")
+  comments      Comment[]
+  tickets       Ticket[]
+  notifications Notification[]
+  
+  @@index([email])
+  @@index([role])
+  @@index([kycStatus])
+}
+
+model Category {
+  id          String    @id @default(uuid())
+  name        String    @unique
+  slug        String    @unique
+  description String?
+  icon        String?
+  isActive    Boolean   @default(true)
+  order       Int       @default(0)
+  
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  
+  // Relations
+  products    Product[]
+  
+  @@index([slug])
+}
+
+model Product {
+  id          String        @id @default(uuid())
+  title       String
+  slug        String        @unique
+  description String
+  price       Float
+  stock       Int           @default(0)
+  status      ProductStatus @default(ACTIVE)
+  
+  // Images (JSON array of URLs)
+  images      Json          @default("[]")
+  
+  // Digital product
+  isDigital   Boolean       @default(false)
+  digitalFile String?
+  
+  // Stats
+  views       Int           @default(0)
+  sales       Int           @default(0)
+  
+  // Relations
+  sellerId    String
+  seller      User          @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  
+  categoryId  String
+  category    Category      @relation(fields: [categoryId], references: [id])
+  
+  transactions Transaction[]
+  comments    Comment[]
+  
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  
+  @@index([slug])
+  @@index([sellerId])
+  @@index([categoryId])
+  @@index([status])
+}
+
+model Transaction {
+  id              String            @id @default(uuid())
+  amount          Float
+  platformFee     Float
+  sellerAmount    Float
+  status          TransactionStatus @default(PENDING)
+  paymentMethod   PaymentMethod
+  
+  // Escrow
+  isEscrow        Boolean           @default(true)
+  escrowReleasedAt DateTime?
+  
+  // Payment details (JSON)
+  paymentDetails  Json?
+  
+  // Dispute
+  disputeReason   String?
+  disputeResolvedAt DateTime?
+  
+  // Relations
+  buyerId         String
+  buyer           User              @relation("Buyer", fields: [buyerId], references: [id])
+  
+  sellerId        String
+  seller          User              @relation("Seller", fields: [sellerId], references: [id])
+  
+  productId       String
+  product         Product           @relation(fields: [productId], references: [id])
+  
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  
+  @@index([buyerId])
+  @@index([sellerId])
+  @@index([productId])
+  @@index([status])
+}
+
+model Message {
+  id          String    @id @default(uuid())
+  content     String
+  isRead      Boolean   @default(false)
+  
+  // Relations
+  senderId    String
+  sender      User      @relation("Sender", fields: [senderId], references: [id], onDelete: Cascade)
+  
+  receiverId  String
+  receiver    User      @relation("Receiver", fields: [receiverId], references: [id], onDelete: Cascade)
+  
+  createdAt   DateTime  @default(now())
+  
+  @@index([senderId])
+  @@index([receiverId])
+  @@index([createdAt])
+}
+
+model Comment {
+  id          String    @id @default(uuid())
+  content     String
+  rating      Int?      // 1-5 stars (opcional)
+  
+  // Relations
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  productId   String
+  product     Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  
+  @@index([userId])
+  @@index([productId])
+}
+
+model Ticket {
+  id          String       @id @default(uuid())
+  subject     String
+  message     String
+  status      TicketStatus @default(OPEN)
+  
+  // Admin response
+  adminResponse String?
+  respondedAt   DateTime?
+  
+  // Relations
+  userId      String
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  
+  @@index([userId])
+  @@index([status])
+}
+
+model Notification {
+  id          String    @id @default(uuid())
+  title       String
+  message     String
+  isRead      Boolean   @default(false)
+  type        String    // 'sale', 'purchase', 'message', 'kyc', 'dispute'
+  
+  // Relations
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  createdAt   DateTime  @default(now())
+  
+  @@index([userId])
+  @@index([isRead])
+}
+
+model Settings {
+  id                    String   @id @default(uuid())
+  key                   String   @unique
+  value                 String
+  description           String?
+  
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+  
+  @@index([key])
+}
+
+model SecurityLog {
+  id          String    @id @default(uuid())
+  userId      String?
+  action      String
+  ip          String?
+  userAgent   String?
+  details     Json?
+  
+  createdAt   DateTime  @default(now())
+  
+  @@index([userId])
+  @@index([createdAt])
+}
+
